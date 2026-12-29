@@ -1,0 +1,38 @@
+# Python
+venv/
+.venv/
+env/
+__pycache__/
+*.pyc
+.env
+
+# .NET / Visual Studio
+bin/
+obj/
+.vs/
+*.user
+*.suo
+
+# Node / Build
+node_modules/
+dist/
+build/
+
+# Large media, archives & datasets
+*.mp4
+*.mkv
+*.avi
+*.mov
+*.zip
+*.rar
+*.7z
+datasets/
+*.h5
+*.onnx
+*.ckpt
+
+# OS & editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

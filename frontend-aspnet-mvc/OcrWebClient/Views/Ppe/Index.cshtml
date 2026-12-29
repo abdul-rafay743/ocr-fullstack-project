@@ -1,0 +1,168 @@
+﻿@section Scripts {
+<script>
+    const video = document.getElementById('videoElement');
+    const canvas = document.getElementById('canvasElement');
+    const ctx = canvas.getContext('2d');
+    const fileInput = document.getElementById('videoFileInput');
+    const startBtn = document.getElementById('startBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const placeholder = document.getElementById('placeholderText');
+    const summaryCard = document.getElementById('summaryCard');
+
+    let animationFrameId = null;
+    let latestDetections = [];
+    let pollingInterval = null;
+
+    let sessionMetrics = {
+        totalScans: 0,
+        totalCompliantChecks: 0,
+        totalViolationChecks: 0
+    };
+
+    fileInput.addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (file) {
+            video.src = URL.createObjectURL(file);
+            placeholder.style.display = 'none';
+            startBtn.disabled = false;
+            summaryCard.style.display = 'none';
+        }
+    });
+
+    startBtn.addEventListener('click', () => {
+        video.currentTime = 0;
+        video.play();
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+        summaryCard.style.display = 'none';
+
+        sessionMetrics = { totalScans: 0, totalCompliantChecks: 0, totalViolationChecks: 0 };
+
+        runVideoLoop();
+        startBackendPolling();
+    });
+
+    stopBtn.addEventListener('click', () => {
+        stopMonitoring();
+    });
+
+    video.addEventListener('ended', () => {
+        stopMonitoring();
+        showSessionSummary();
+    });
+
+    function stopMonitoring() {
+        video.pause();
+        cancelAnimationFrame(animationFrameId);
+        clearInterval(pollingInterval);
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+    }
+
+    function runVideoLoop() {
+        if (video.paused || video.ended) return;
+
+        canvas.width = video.videoWidth || 1280;
+        canvas.height = video.videoHeight || 720;
+
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+        latestDetections.forEach(item => {
+            const [x1, y1, x2, y2] = item.bbox;
+            const label = (item.detected_item || "").toUpperCase();
+            
+            let boxColor = "#007bff"; // Blue for person
+            if (label.includes("HARDHAT") || label.includes("HELMET")) boxColor = "#28a745"; // Green
+            if (label.includes("VEST")) boxColor = "#ffc107"; // Yellow
+
+            ctx.strokeStyle = boxColor;
+            ctx.lineWidth = 4;
+            ctx.strokeRect(x1, y1, x2 - x1, y2 - y1);
+
+            ctx.fillStyle = boxColor;
+            ctx.fillRect(x1, y1 > 30 ? y1 - 30 : 0, 150, 30);
+
+            ctx.fillStyle = "#000000";
+            ctx.font = "bold 13px sans-serif";
+            ctx.fillText(`${label} (${item.confidence})`, x1 + 6, y1 > 30 ? y1 - 10 : 20);
+        });
+
+        animationFrameId = requestAnimationFrame(runVideoLoop);
+    }
+
+    function startBackendPolling() {
+        pollingInterval = setInterval(async () => {
+            if (video.paused || video.ended) return;
+
+            const tempCanvas = document.createElement('canvas');
+            tempCanvas.width = video.videoWidth;
+            tempCanvas.height = video.videoHeight;
+            const tCtx = tempCanvas.getContext('2d');
+            tCtx.drawImage(video, 0, 0);
+
+            tempCanvas.toBlob(async (blob) => {
+                if (!blob) return;
+
+                const formData = new FormData();
+                formData.append('file', blob, 'frame.jpg');
+
+                try {
+                    const response = await fetch('http://127.0.0.1:8000/api/ppe/process-frame', {
+                        method: 'POST',
+                        body: formData
+                    });
+
+                    if (response.ok) {
+                        const result = await response.json();
+                        latestDetections = result.data.safety_audit;
+                        updateDashboardUI(result.data);
+
+                        sessionMetrics.totalScans++;
+                        if (result.data.overall_compliance === "COMPLIANT") {
+                            sessionMetrics.totalCompliantChecks++;
+                        } else {
+                            sessionMetrics.totalViolationChecks++;
+                        }
+                    }
+                } catch (err) {
+                    console.error("API Connection Error:", err);
+                }
+            }, 'image/jpeg', 0.85);
+        }, 300);
+    }
+
+    function updateDashboardUI(data) {
+        document.getElementById('personCount').innerText = data.total_detections;
+
+        const statusBadge = document.getElementById('statusBadge');
+        const hardhatBadge = document.getElementById('hardhatBadge');
+        const vestBadge = document.getElementById('vestBadge');
+
+        if (data.total_detections === 0) {
+            statusBadge.className = "alert alert-secondary text-center fw-bold fs-5 my-3";
+            statusBadge.innerText = "NO PERSONNEL DETECTED";
+            hardhatBadge.className = "badge bg-secondary p-2 fs-6";
+            hardhatBadge.innerText = "UNKNOWN";
+            vestBadge.className = "badge bg-secondary p-2 fs-6";
+            vestBadge.innerText = "UNKNOWN";
+            return;
+        }
+
+        const isCompliant = data.overall_compliance === "COMPLIANT";
+
+        statusBadge.className = isCompliant ? "alert alert-success text-center fw-bold fs-5 my-3" : "alert alert-danger text-center fw-bold fs-5 my-3";
+        statusBadge.innerText = isCompliant ? "✓ ALL PPE COMPLIANT" : "⚠ SAFETY VIOLATION DETECTED";
+    }
+
+    function showSessionSummary() {
+        document.getElementById('summaryTotalScans').innerText = sessionMetrics.totalScans;
+        document.getElementById('summaryCompliant').innerText = sessionMetrics.totalCompliantChecks;
+        document.getElementById('summaryViolations').innerText = sessionMetrics.totalViolationChecks;
+        summaryCard.style.display = 'block';
+
+        const statusBadge = document.getElementById('statusBadge');
+        statusBadge.className = "alert alert-info text-center fw-bold fs-5 my-3";
+        statusBadge.innerText = "SESSION COMPLETED - AUDIT REPORT READY";
+    }
+</script>
+}

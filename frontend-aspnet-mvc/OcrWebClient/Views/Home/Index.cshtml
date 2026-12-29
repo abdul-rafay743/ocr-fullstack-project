@@ -1,0 +1,155 @@
+﻿@model OcrWebClient.Models.OcrResultViewModel
+@{
+    ViewData["Title"] = "AI Vision OCR Studio";
+}
+
+<style>
+    body {
+        background-color: #f4f6f9;
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    .hero-card {
+        background: linear-gradient(135deg, #4f46e5 0%, #3b82f6 100%);
+        color: white;
+        border-radius: 16px;
+        padding: 30px;
+        box-shadow: 0 10px 25px rgba(79, 70, 229, 0.2);
+    }
+
+    .custom-card {
+        background: #ffffff;
+        border: none;
+        border-radius: 16px;
+        box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+    }
+
+    .text-output-box {
+        background: #f8fafc;
+        border-left: 5px solid #3b82f6;
+        font-size: 1.25rem;
+        font-weight: 500;
+        color: #1e293b;
+        border-radius: 8px;
+    }
+
+    .badge-confidence {
+        font-size: 0.85rem;
+        padding: 6px 12px;
+        border-radius: 20px;
+    }
+</style>
+
+<div class="container py-4">
+    <!-- Header Card -->
+    <div class="hero-card mb-4 text-center">
+        <h1 class="fw-bold mb-2">EasyOCR Studio</h1>
+        <p class="mb-0 opacity-75">Extract text instantly from images with bounding box detection</p>
+    </div>
+
+    <!-- Upload Form Card -->
+    <div class="card custom-card p-4 mb-5">
+        <form method="post" enctype="multipart/form-data" class="row g-3 align-items-center">
+            <div class="col-md-6">
+                <label class="form-label fw-semibold text-secondary">Upload Image</label>
+                <input type="file" name="file" class="form-control form-control-lg" accept="image/*" required />
+            </div>
+            <div class="col-md-4">
+                <label class="form-label fw-semibold text-secondary">Min Confidence</label>
+                <input type="number" name="minConfidence" step="0.05" min="0" max="1" value="0.5" class="form-control form-control-lg" />
+            </div>
+
+            <!-- Submit Button with Loading State -->
+            <div class="col-md-2 d-grid">
+                <label class="form-label d-none d-md-block">&nbsp;</label>
+                <button type="submit" id="submitBtn" class="btn btn-primary btn-lg fw-bold shadow-sm" style="background-color: #4f46e5; border: none;">
+                    <span id="btnText">Process</span>
+                    <span id="btnSpinner" class="spinner-border spinner-border-sm d-none" role="status"></span>
+                </button>
+            </div>
+        </form>
+
+        @if (ViewBag.Error != null)
+        {
+            <div class="alert alert-danger mt-3 mb-0 rounded-3">@ViewBag.Error</div>
+        }
+    </div>
+
+    <!-- Results Display -->
+    @if (Model != null)
+    {
+        <div class="row g-4">
+            <!-- Left Column: Visualized Image -->
+            <div class="col-lg-6">
+                <div class="card custom-card h-100 p-3">
+                    <h5 class="fw-bold text-dark mb-3">Detected Bounding Boxes</h5>
+                    @if (!string.IsNullOrEmpty(Model.Base64Image))
+                    {
+                        <img src="@Model.Base64Image" class="img-fluid rounded-3 shadow-sm w-100" alt="Annotated Image Output" />
+                    }
+                    else
+                    {
+                        <div class="p-5 text-center text-muted">No visual output generated.</div>
+                    }
+                </div>
+            </div>
+
+            <!-- Right Column: Clean Text & Detailed Breakdown -->
+            <div class="col-lg-6">
+                <div class="card custom-card h-100 p-4">
+                    <h5 class="fw-bold text-dark mb-3">Extracted Text Summary</h5>
+
+                    <!-- Clean Extracted Text -->
+                    <div class="text-output-box p-3 mb-4">
+                        @if (!string.IsNullOrWhiteSpace(Model.FullText))
+                        {
+                            <span>@Model.FullText</span>
+                        }
+                        else
+                        {
+                            <span class="text-muted italic">No text detected above confidence threshold.</span>
+                        }
+                    </div>
+
+                    <!-- Token Breakdown Table -->
+                    <h6 class="fw-bold text-secondary mb-3">Detected Words & Confidence</h6>
+                    <div class="table-responsive">
+                        <table class="table table-hover align-middle">
+                            <thead class="table-light">
+                                <tr>
+                                    <th>Detected Text</th>
+                                    <th class="text-end">Confidence</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var item in Model.Detections)
+                                {
+                                    int confPercent = (int)(item.Confidence * 100);
+                                    string badgeClass = confPercent >= 80 ? "bg-success" : (confPercent >= 50 ? "bg-warning text-dark" : "bg-danger");
+
+                                    <tr>
+                                        <td class="fw-semibold text-dark">@item.Text</td>
+                                        <td class="text-end">
+                                            <span class="badge badge-confidence @badgeClass">
+                                                @confPercent%
+                                            </span>
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+</div>
+
+<script>
+    // Show loading spinner when form is submitted
+    document.querySelector('form').addEventListener('submit', function () {
+        document.getElementById('submitBtn').disabled = true;
+        document.getElementById('btnText').innerText = "Processing...";
+        document.getElementById('btnSpinner').classList.remove('d-none');
+    });
+</script>
